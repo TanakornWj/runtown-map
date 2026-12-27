@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>แผนที่ RUN TOWN</title>
+<meta name="description" content="ค้นหาสถานที่ในเมือง RUN TOWN ดูว่าอยู่โซนไหน และฝึกจำตำแหน่ง">
+<meta name="theme-color" content="#030807">
+<meta name="robots" content="noindex">
+<link rel="icon" href="assets/logo.png">
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="bar">
+  <h1 class="brand"><img src="assets/logo.png" alt="" width="512" height="512"><span>RUN TOWN</span></h1>
+  <div class="modes" role="group" aria-label="โหมด">
+    <i class="thumb" aria-hidden="true"></i>
+    <button type="button" data-mode="map" aria-pressed="true">ดูแผนที่</button>
+    <button type="button" data-mode="quiz" aria-pressed="false">ฝึกจำ</button>
+  </div>
+  <div class="find">
+    <label class="sr" for="q">ค้นหาชื่อสถานที่</label>
+    <input id="q" type="search" placeholder="ค้นหาชื่อสถานที่" autocomplete="off" spellcheck="false">
+    <ul id="hits" class="hits" hidden></ul>
+  </div>
+</header>
+<main>
+  <div id="map" aria-label="แผนที่ ใช้ลูกศรเลื่อน กด Enter เพื่อเลือกจุดกลางจอ"></div>
+  <div class="zones" id="zones" role="group" aria-label="เลือกโซน"><i class="thumb" aria-hidden="true"></i></div>
+  <aside class="panel" id="panel">
+    <div class="scroll" id="scroll">
+      <section id="card" aria-live="polite"></section>
+      <details id="layers">
+        <summary>แสดงบนแผนที่</summary>
+        <div id="toggles" class="toggles"></div>
+        <div id="railkey" hidden></div>
+        <p id="dangerkey" class="note" hidden>พื้นที่สุ่มเสี่ยงและอันตรายด้านเหนือของเมือง อัปเดต 14/9/26 โดย KIMI</p>
+      </details>
+    </div>
+  </aside>
+</main>
+<script src="vendor/leaflet/leaflet.js"></script>
+<script src="data/places.js"></script>
+<script src="data/shapes.js"></script>
+<script src="js/core.js"></script>
+<script src="js/mapview.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
