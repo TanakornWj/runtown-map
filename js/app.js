@@ -41,15 +41,21 @@
     return ranked.filter(p => state.on.has(p.kind) && (!state.zone || p.zone === state.zone));
   };
   const sync = () => { const quiz = state.mode === 'quiz', list = pool(); view.set({ names: quiz ? [] : list, dots: list, layers: quiz ? new Set() : state.on, zone: state.zone, quiz }); };
+  let aim = null;                                        // the last place the page itself sent the camera to; null once the user moves the map
   const go = (p, zoom) => {                              // keep the target clear of the info panel
+    aim = () => go(p, zoom);
     const size = map.getSize(), box = $('panel'), shift = narrow.matches ? [0, box.offsetHeight / 2 - 20] : [size.x > 700 ? box.offsetWidth / 2 : 0, 0];
     view.glide(map.unproject(map.project(at(p.x, p.y), zoom).add(shift), zoom), zoom);
   };
   const frameAll = () => {
-    const b = state.zone ? L.latLngBounds(SHAPES.zones[state.zone].flat().map(([x, y]) => at(x, y))) : L.latLngBounds(at(1450, 450), at(6800, 8000)), wide = !narrow.matches && map.getSize().x > 700;
-    return view.view(b, { paddingTopLeft: [wide ? 60 : 6, narrow.matches ? 72 : 14], paddingBottomRight: narrow.matches ? [6, $('panel').offsetHeight + 8] : [wide ? 390 : 10, 14] });
+    const b = state.zone ? L.latLngBounds(SHAPES.zones[state.zone].flat().map(([x, y]) => at(x, y))) : L.latLngBounds(at(1450, 450), at(6800, 8000)), { x, y } = map.getSize(), wide = !narrow.matches && x > 700;
+    return view.view(b, { paddingTopLeft: [wide ? 60 : 6, narrow.matches ? 72 : 14], paddingBottomRight: narrow.matches ? [6, Math.min($('panel').offsetHeight + 8, y - 192)] : [wide ? 390 : 10, 14] });
   };
-  const home = () => { const { center, zoom } = frameAll(); view.glide(center, zoom); };
+  const home = () => { aim = home; const { center, zoom } = frameAll(); view.glide(center, zoom); };
+
+  for (const type of ['pointerdown', 'wheel', 'keydown']) $('map').addEventListener(type, () => { aim = null; }, { capture: true, passive: true });
+  let shown = '';
+  new ResizeObserver(([{ contentRect: r }]) => { const now = `${r.width} ${r.height}`; if (shown && shown !== now) aim?.(); shown = now; }).observe($('map'));   // in-app browsers and keyboards change the screen after the page opens
 
   // ---- info card
   const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
@@ -177,7 +183,7 @@
   $('layers').open = !narrow.matches; hello(); keys();
   const { center, zoom } = frameAll(); view.begin({ center, zoom: calm ? zoom : zoom - .35 });
   setZone(null, false); press(document.querySelector('.modes'), document.querySelector('[data-mode=map]'));
-  move($('panel'), { opacity: [0, 1] }, { duration: 750 }); rise($('zones').querySelectorAll('button'), 350, 14, 80, 400); view.glide(center, zoom, 1500);
+  move($('panel'), { opacity: [0, 1] }, { duration: 750 }); rise($('zones').querySelectorAll('button'), 350, 14, 80, 400); aim = home; view.glide(center, zoom, 1500);
   const thumbs = () => { slide($('zones')); slide(document.querySelector('.modes')); };
   addEventListener('resize', thumbs); document.fonts.ready.then(thumbs);
 })();

@@ -5,7 +5,7 @@ const MapView = (el, { places, shapes, zoneColor, railColor, calm }) => {
   const at = (x, y) => L.latLng(-y / 16, x / 16), px = ll => [ll.lng * 16, -ll.lat * 16];
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), out4 = t => 1 - (1 - t) ** 4;
 
-  const map = L.map(el, { crs: L.CRS.Simple, minZoom: MIN, maxZoom: MAX, zoomSnap: 0, zoomControl: false, attributionControl: false, zoomAnimation: false, fadeAnimation: false, scrollWheelZoom: false, doubleClickZoom: false, bounceAtZoomLimits: false, keyboardPanDelta: 140 });
+  const map = L.map(el, { crs: L.CRS.Simple, minZoom: MIN, maxZoom: MAX, zoomSnap: 0, zoomControl: false, attributionControl: false, zoomAnimation: false, fadeAnimation: false, scrollWheelZoom: false, doubleClickZoom: false, bounceAtZoomLimits: false, trackResize: false, keyboardPanDelta: 140 });
   L.control.zoom({ position: 'bottomleft', zoomInTitle: 'ซูมเข้า', zoomOutTitle: 'ซูมออก' }).addTo(map);
   const tiles = o => L.tileLayer('tiles/{z}/{x}/{y}.webp', { tileSize: 512, minZoom: MIN, maxZoom: MAX, noWrap: true, bounds: [[-512, 0], [0, 512]], ...o }).addTo(map);
   tiles({ minNativeZoom: 0, maxNativeZoom: 0 });                         // one small picture that is always there, so a fast move never shows a hole
@@ -86,11 +86,12 @@ const MapView = (el, { places, shapes, zoneColor, railColor, calm }) => {
       if (x + p.w * dpr > W || p.h * dpr !== row) { y += row; x = 0; row = p.h * dpr; }
       p.sx = x; p.sy = y; x += Math.ceil(p.w * dpr);
     }
-    c.width = W; c.height = y + row; q.textAlign = 'center'; q.lineJoin = 'round';
+    c.width = W; c.height = y + row; q.lineJoin = 'round';
+    // drawn from the left edge at x = 0: iPhones ignored textAlign center here
     for (const p of all) {
-      q.setTransform(dpr, 0, 0, dpr, p.sx, p.sy); q.font = FONT[p.kind] ?? '500 13px Anuphan';
-      const by = p.kind === 'zone' ? 39 : 20; q.strokeStyle = 'rgba(3,8,7,.88)'; q.lineWidth = p.kind === 'zone' ? 7 : 3.5; q.strokeText(p.name, p.w / 2, by);
-      q.fillStyle = p.kind === 'zone' ? zoneColor[p.name] : INK[p.kind] ?? '#fff'; q.fillText(p.name, p.w / 2, by);
+      q.setTransform(dpr, 0, 0, dpr, p.sx + 5 * dpr, p.sy); q.font = FONT[p.kind] ?? '500 13px Anuphan';
+      const by = p.kind === 'zone' ? 39 : 20; q.strokeStyle = 'rgba(3,8,7,.88)'; q.lineWidth = p.kind === 'zone' ? 7 : 3.5; q.strokeText(p.name, 0, by);
+      q.fillStyle = p.kind === 'zone' ? zoneColor[p.name] : INK[p.kind] ?? '#fff'; q.fillText(p.name, 0, by);
     }
     sheet = c;
   };
@@ -177,6 +178,7 @@ const MapView = (el, { places, shapes, zoneColor, railColor, calm }) => {
   map.on('mousemove', e => { if (job || map.dragging.moving()) return; const p = hits(e.containerPoint)[0]?.p ?? null; if (p === scene.hover) return; scene.hover = p; el.style.cursor = p ? 'pointer' : ''; wake(); });
   map.on('mouseout', () => { if (scene.hover) { scene.hover = null; wake(); } });
 
+  new ResizeObserver(() => map.invalidateSize({ animate: false })).observe(el);      // the map also changes size without a window resize, e.g. when a font arrives
   const view = (b, pad) => map._getBoundsCenterZoom(b, pad);
   const begin = ({ center, zoom }) => { map.setView(center, zoom, { animate: false }); fit(); };
   Promise.all(['800 30px Kanit', '600 15px Kanit', '500 13px Anuphan'].map(f => document.fonts.load(f, 'กA'))).catch(() => {}).then(() => { stampNames(); fit(); place(); wake(); });
