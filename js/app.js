@@ -7,8 +7,9 @@
   const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, narrow = matchMedia('(max-width: 760px)');
 
-  for (const p of PLACES) p.zone = Core.zoneOf(p.x, p.y, SHAPES.zones);
-  const ORDER = { area: 0, junction: 1, place: 2, bridge: 3, road: 4 }, ranked = [...PLACES].sort((a, b) => ORDER[a.kind] - ORDER[b.kind]);
+  for (const p of PLACES) { p.zone = Core.zoneOf(p.x, p.y, SHAPES.zones); if (p.kind === 'place') p.land = LANDS[p.name]; }
+  const ORDER = { area: 0, junction: 1, place: 2, bridge: 3, road: 4 }, ranked = [...PLACES].sort((a, b) => !!b.land - !!a.land || ORDER[a.kind] - ORDER[b.kind]);
+  const ROUND = { zone: 10, place: 10, pin: 5 }, num = n => n.toLocaleString('en-US'), far = m => m < 1000 ? `${Math.round(m / 10) * 10} เมตร` : `${(m / 1000).toFixed(1)} กม.`;
   const state = { mode: 'map', zone: null, on: new Set(['area', 'road', 'junction', 'bridge', 'place']), quiz: null };
   const view = MapView($('map'), { places: PLACES, shapes: SHAPES, zoneColor: Object.fromEntries(Object.entries(ZONES).map(([z, v]) => [z, css(v)])), railColor: Object.fromEntries(Object.entries(RAIL).map(([k, [c]]) => [k, c])), calm });
   const { map, at, px } = view;
@@ -44,13 +45,15 @@
   let aim = null;                                        // the last place the page itself sent the camera to; null once the user moves the map
   const go = (p, zoom) => {                              // keep the target clear of the info panel
     aim = () => go(p, zoom);
-    const size = map.getSize(), box = $('panel'), shift = narrow.matches ? [0, box.offsetHeight / 2 - 20] : [size.x > 700 ? box.offsetWidth / 2 : 0, 0];
+    const size = map.getSize(), box = $('panel'), shift = narrow.matches ? [0, box.offsetHeight / 2 - 36] : [size.x > 700 ? box.offsetWidth / 2 : 0, 0];
     view.glide(map.unproject(map.project(at(p.x, p.y), zoom).add(shift), zoom), zoom);
   };
-  const frameAll = () => {
-    const b = state.zone ? L.latLngBounds(SHAPES.zones[state.zone].flat().map(([x, y]) => at(x, y))) : L.latLngBounds(at(1450, 450), at(6800, 8000)), { x, y } = map.getSize(), wide = !narrow.matches && x > 700;
-    return view.view(b, { paddingTopLeft: [wide ? 60 : 6, narrow.matches ? 72 : 14], paddingBottomRight: narrow.matches ? [6, Math.min($('panel').offsetHeight + 8, y - 192)] : [wide ? 390 : 10, 14] });
+  const frame = (b, room = 0, maxZoom = view.MAX) => {
+    const { x, y } = map.getSize(), wide = !narrow.matches && x > 700;
+    return view.view(b, { maxZoom, paddingTopLeft: [(wide ? 60 : 6) + room, (narrow.matches ? 72 : 14) + room], paddingBottomRight: (narrow.matches ? [6, Math.min($('panel').offsetHeight + 8, y - 192)] : [wide ? 390 : 10, 14]).map(v => v + room / 2) });
   };
+  const frameAll = () => frame(state.zone ? L.latLngBounds(SHAPES.zones[state.zone].flat().map(([x, y]) => at(x, y))) : L.latLngBounds(at(1450, 450), at(6800, 8000)));
+  const both = (a, b) => { aim = () => both(a, b); const { center, zoom } = frame(L.latLngBounds(at(a.x, a.y), at(b.x, b.y)), 50, 3.5); view.glide(center, zoom); };
   const home = () => { aim = home; const { center, zoom } = frameAll(); view.glide(center, zoom); };
 
   for (const type of ['pointerdown', 'wheel', 'keydown']) $('map').addEventListener(type, () => { aim = null; }, { capture: true, passive: true });
@@ -64,11 +67,12 @@
   const stamp = zone => tint(el('p', { className: zone ? 'stamp' : 'stamp none', textContent: zone ?? 'นอกโซน' }), zone);
   const item = (p, text, onclick) => el('li', {}, el('button', { type: 'button', onclick }, tint(el('i', { className: 'dot' }), p.zone), text));
   const near = (x, y, skip) => [el('h3', { textContent: 'ใกล้กับ' }), el('ul', { className: 'near' }, ...Core.nearest(x, y, PLACES, 3, skip).map(p => item(p, p.name, () => pick(p, true))))];
+  const title = p => { const h = el('h2', { textContent: p.name }); if (p.land) { h.insertAdjacentHTML('afterbegin', `<svg class="crown" viewBox="0 168 1024 688" aria-hidden="true"><path d="${CROWN}"/></svg>`); h.firstChild.style.setProperty('--c', p.land); } return h; };
   let wait = 680;                                        // the first card comes in after the panel, as on runtown.in.th
   const show = (...kids) => { settle(() => $('card').replaceChildren(...kids.filter(Boolean))); $('scroll').scrollTop = 0; rise($('card').children, wait); wait = 0; };
   const pick = (p, travel) => {
     closeHits();
-    show(el('h2', { textContent: p.name }), stamp(p.zone),
+    show(title(p), stamp(p.zone),
       el('p', { textContent: KINDS[p.kind] + (p.alias ? ` หรือเรียกว่า ${p.alias}` : '') }),
       p.unsure && el('p', { className: 'note', textContent: 'รอตรวจ: ชื่อหรือตำแหน่งนี้ยังไม่ยืนยัน' }), ...near(p.x, p.y, p));
     if (travel && state.zone && state.zone !== p.zone) setZone(null, false);
@@ -85,21 +89,21 @@
   const quizMenu = (type = 'zone', zone = null) => {
     state.quiz = null; view.pin([]);
     const choice = (key, title, text) => { const b = el('button', { type: 'button', className: 'choice', onclick: () => { if (type === key) return; type = key; settle(update); home(); } }, el('strong', { textContent: title }), el('span', { textContent: text })); b.dataset.key = key; return b; };
-    const kinds = el('div', { className: 'choices', role: 'group', ariaLabel: 'แบบฝึก' }, choice('zone', 'อยู่โซนไหน', 'ให้ชื่อมา เลือกว่าอยู่โซนไหน สุ่มจากทุกโซน'), choice('place', 'อยู่ตรงไหน', 'ให้ชื่อมา กดจุดบนแผนที่ที่คิดว่าใช่ ชื่อทั้งหมดจะถูกซ่อน'));
+    const kinds = el('div', { className: 'choices', role: 'group', ariaLabel: 'แบบฝึก' }, choice('zone', 'อยู่โซนไหน', 'ให้ชื่อมา เลือกว่าอยู่โซนไหน สุ่มจากทุกโซน'), choice('place', 'อยู่ตรงไหน', 'ให้ชื่อมา กดจุดบนแผนที่ที่คิดว่าใช่ ชื่อทั้งหมดจะถูกซ่อน'), choice('pin', 'ปักหมุด', 'ให้ชื่อมา กดตรงไหนก็ได้บนแผนที่ ยิ่งใกล้ยิ่งได้คะแนนเยอะ'));
     const only = el('div', { className: 'pick', role: 'group', ariaLabel: 'โซนที่จะฝึก' }, ...[null, ...Object.keys(ZONES)].map(z => { const b = tint(button('', z ?? 'ทั้งหมด', () => { zone = z; update(); home(); }), z); b.dataset.zone = z ?? ''; return b; }));
     const update = () => {
       press(kinds, kinds.querySelector(`[data-key=${type}]`)); press(only, [...only.children].find(b => b.dataset.zone === (zone ?? '')));
-      const place = type === 'place', opened = place && only.hidden; only.hidden = !place; if (opened) rise(only.children, 0, 10, 40, 350);
-      state.zone = place ? zone : null; sync();
+      const place = type !== 'zone', opened = place && only.hidden; only.hidden = !place; if (opened) rise(only.children, 0, 10, 40, 350);
+      state.zone = place ? zone : null; size.textContent = `${narrow.matches ? kinds.querySelector('[aria-pressed=true] span').textContent + ' ' : ''}รอบละ ${ROUND[type]} ข้อ รู้ผลทันที`; sync();
     };
-    only.hidden = true;
-    show(el('h2', { className: 'big', textContent: 'ฝึกจำ' }), el('p', { textContent: 'รอบละ 10 ข้อ รู้ผลทันที' }), kinds, only, button('go', 'เริ่มฝึก', () => begin(type, zone))); update();
+    const size = el('p'); only.hidden = true;
+    show(el('h2', { className: 'big', textContent: 'ฝึกจำ' }), size, kinds, only, button('go', 'เริ่มฝึก', () => begin(type, zone))); update();
     if (!calm) [...kinds.children].forEach((c, i) => c.animate({ opacity: [0, 1], transform: ['scale(.97)', 'none'] }, { duration: 800, delay: i * 130, easing: OUT, fill: 'backwards' }));
   };
   const begin = (type, zone) => {
     const every = Core.makeRound(PLACES, { mode: type, zone, size: Infinity });
     const known = new Set(every.map(p => Core.norm(p.name)));
-    state.quiz = { type, zone, list: every.slice(0, 10), pool: PLACES.filter(p => known.has(Core.norm(p.name)) && (!zone || p.zone === zone)), i: 0, marks: [], stage: 'ask', given: null };
+    state.quiz = { type, zone, list: every.slice(0, ROUND[type]), pool: PLACES.filter(p => known.has(Core.norm(p.name)) && (!zone || p.zone === zone)), i: 0, marks: [], got: [], stage: 'ask', given: null };
     ask();
   };
   const track = q => el('div', { className: 'track', ariaHidden: 'true' }, ...q.list.map((_, i) => el('i', { className: i < q.marks.length ? (q.marks[i] ? 'yes' : 'no') : i === q.i ? 'now' : '' })));
@@ -107,34 +111,60 @@
     const q = state.quiz, p = q.list[q.i]; q.stage = 'ask'; q.given = null; view.pin([]);
     const head = [track(q), el('p', { className: 'note', textContent: `ข้อ ${q.i + 1} จาก ${q.list.length}` })];
     if (q.type === 'zone') show(...head, el('h2', { textContent: `${p.name} อยู่โซนไหน` }), el('div', { className: 'answers' }, ...Object.keys(ZONES).map((z, i) => tint(el('button', { type: 'button', className: 'answer', onclick: () => tell(z) }, el('kbd', { textContent: i + 1, ariaHidden: 'true' }), z), z))));
+    else if (q.type === 'pin') {
+      const sure = button('go', 'กดบนแผนที่ก่อน', () => tell(q.spot)); sure.disabled = true; q.spot = null;
+      show(...head, el('h2', { textContent: `${p.name} อยู่ตรงไหน` }), el('p', { textContent: 'กดบนแผนที่เพื่อปักหมุด กดใหม่เพื่อย้าย' }), sure);
+    }
     else show(...head, el('h2', { textContent: `${p.name} อยู่ตรงไหน` }), el('p', { textContent: 'ซูมเข้าไป แล้วกดจุดที่คิดว่าใช่' }), button('go quiet', 'ไม่รู้ ดูเฉลย', () => tell(null)));
     sync(); home();
   };
   const tell = given => {
     const q = state.quiz, p = q?.list[q.i];
     if (q?.stage !== 'ask') return;                       // a double tap must not answer the next question
+    if (q.type === 'pin') { reveal(q, p, given); return; }
     const ok = given != null && Core.isRight(p, given, q.type); q.stage = 'told'; q.given = given; q.marks.push(ok);
-    const last = q.i === q.list.length - 1, wrong = given == null ? 'เฉลยคือจุดนี้' : q.type === 'zone' ? 'ยังไม่ใช่' : `ยังไม่ใช่ ที่กดคือ ${given.name}`;
+    const wrong = given == null ? 'เฉลยคือจุดนี้' : q.type === 'zone' ? 'ยังไม่ใช่' : `ยังไม่ใช่ ที่กดคือ ${given.name}`;
     const verdict = el('p', { className: `verdict ${ok ? 'yes' : 'no'}`, textContent: ok ? 'ถูกต้อง' : wrong });
-    show(track(q), verdict, el('h2', { textContent: p.name }), stamp(p.zone), button('go', last ? 'ดูคะแนน' : 'ข้อต่อไป', last ? finish : () => { q.i++; ask(); }));
+    show(track(q), verdict, el('h2', { textContent: p.name }), stamp(p.zone), next(q));
     if (ok) burst(verdict); else if (given != null) shake();
     view.pin([...(given?.name && !ok ? [[given, 'wrong']] : []), ...PLACES.filter(o => Core.norm(o.name) === Core.norm(p.name)).map(o => [o])]);
     go(p, 3.5); $('card').querySelector('.go').focus({ preventScroll: true });
   };
+  const next = q => { const last = q.i === q.list.length - 1; return button('go', last ? 'ดูคะแนน' : 'ข้อต่อไป', last ? finish : () => { q.i++; ask(); }); };
+  const reveal = (q, asked, spot) => {                   // the pin game: how far off, and what that is worth; of two places with one name the closer one counts
+    const [[off, p], ...rest] = PLACES.filter(o => Core.norm(o.name) === Core.norm(asked.name)).map(o => [Core.metres(spot, o, SHAPES), o]).sort((a, b) => a[0] - b[0]), got = Core.points(off), ok = got >= 2500, verdict = el('p', { className: `verdict ${ok ? 'yes' : 'no'}` });
+    q.stage = 'told'; q.marks.push(ok); q.got.push(got);
+    show(track(q), verdict, title(p), stamp(p.zone), el('p', { textContent: off < 40 ? 'ปักถูกที่พอดี' : `ห่างไป ${far(off)}` }), next(q));
+    countUp(verdict, got, n => `+${num(n)} คะแนน`); if (got > 4500) burst($('panel'));
+    view.pin([[spot, 'mine'], [p], ...rest.map(([, o]) => [o])], true, p.kind === 'area' ? Core.outline(p, SHAPES) : []); both(spot, p); $('card').querySelector('.go').focus({ preventScroll: true });
+  };
   const finish = () => {
+    if (state.quiz.type === 'pin') { total(state.quiz); return; }
     const q = state.quiz, missed = q.list.filter((_, i) => !q.marks[i]), right = q.list.length - missed.length, score = el('p', { className: 'score' }); q.stage = 'end'; view.pin([]);
     show(track(q), score, el(missed.length ? 'h3' : 'p', { textContent: missed.length ? 'ข้อที่ควรดูอีกครั้ง' : 'ถูกครบทุกข้อ' }),
-      missed.length ? el('ul', { className: 'near' }, ...missed.map(p => item(p, `${p.name} (${p.zone})`, () => { setMode('map', false); pick(p, true); }))) : null,
-      button('go', 'ฝึกอีกรอบ', () => begin(q.type, q.zone)), button('go quiet', 'เปลี่ยนแบบฝึก', () => quizMenu(q.type, q.zone)));
+      missed.length ? el('ul', { className: 'near' }, ...missed.map(p => item(p, `${p.name} (${p.zone})`, () => open(p)))) : null, ...again(q));
     countUp(score, right, n => `${n}/${q.list.length}`); if (!missed.length) burst(score);
     sync(); home();
+  };
+
+  const open = p => { setMode('map', false); pick(p, true); };
+  const again = q => [button('go', 'ฝึกอีกรอบ', () => begin(q.type, q.zone)), button('go quiet', 'เปลี่ยนแบบฝึก', () => quizMenu(q.type, q.zone))];
+  const total = q => {
+    const sum = q.got.reduce((a, b) => a + b, 0), score = el('p', { className: 'score sum' }); q.stage = 'end'; view.pin([]);
+    show(track(q), score, el('p', { textContent: `จากเต็ม ${num(5000 * q.list.length)} คะแนน` }), ...again(q), el('h3', { textContent: 'ชื่อในรอบนี้' }), el('ul', { className: 'near' }, ...q.list.map((p, i) => { const e = item(p, p.name, () => open(p)); e.firstChild.append(el('small', { textContent: num(q.got[i]) })); return e; })));
+    countUp(score, sum, num); sync(); home();
   };
 
   // ---- one handler for taps and for Enter on the focused map
   const tap = pt => {
     const found = view.hits(pt);
     if (state.mode === 'map') { if (found.length) pick(found[0].p); else spot(...px(map.containerPointToLatLng(pt))); return; }
-    if (state.quiz?.stage !== 'ask' || state.quiz.type !== 'place' || !found.length) return;
+    if (state.quiz?.stage !== 'ask') return;
+    if (state.quiz.type === 'pin') {
+      const [x, y] = px(map.containerPointToLatLng(pt)), sure = $('card').querySelector('.go'); state.quiz.spot = { x, y, name: 'หมุดของคุณ' };
+      view.pin([[state.quiz.spot, 'mine']]); sure.disabled = false; sure.textContent = 'ยืนยันจุดนี้'; return;
+    }
+    if (state.quiz.type !== 'place' || !found.length) return;
     if (found.length > 1 && found[1].d - found[0].d < 8 && map.getZoom() < view.MAX - .05) view.zoomAt(map.getZoom() + 1.5, pt);   // too close together to be sure which one was meant
     else tell(found[0].p);
   };

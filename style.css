@@ -47,7 +47,7 @@ button:active { transform: translateY(1px) scale(.985); transition-duration: .06
 .hits small { margin-left: auto; color: var(--soft); font-size: 14px; white-space: nowrap; }
 .hits p { margin: 8px 10px; color: var(--soft); }
 
-main { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+main { position: relative; flex: 1; min-height: 0; overflow: hidden; overflow: clip; }   /* clip: with hidden, focusing a button could still scroll the panel out of place */
 main::after { content: ""; position: absolute; inset: 0; z-index: 900; pointer-events: none; background: radial-gradient(circle at 82% 30%, rgba(69,242,180,.09), transparent 32%), linear-gradient(to bottom, transparent 72%, rgba(3,8,7,.6)); }
 #map { position: absolute; inset: 0; background: #0a2a29; font: inherit; }
 #map:focus-visible { outline-offset: -3px; }
@@ -67,6 +67,8 @@ main::after { content: ""; position: absolute; inset: 0; z-index: 900; pointer-e
 .panel:has(#card:empty), .zones:not(:has(button)) { opacity: 0; }   /* no flash before the script has filled them */
 #card h2 { margin: 0 0 12px; font: 700 1.5rem/1.35 var(--display); overflow-wrap: anywhere; }
 #card h2.big { margin-bottom: 4px; font-weight: 800; font-size: 2.4rem; line-height: 1.2; }
+.crown { display: inline-block; width: 1.5em; height: 1em; margin-right: .4em; vertical-align: -.1em; overflow: visible; }
+.crown path { fill: var(--c); stroke: #07140c; stroke-width: 34; stroke-linejoin: round; stroke-linecap: round; paint-order: stroke; filter: drop-shadow(0 0 10px rgba(255,255,255,.35)); }
 #card h3 { margin: 18px 0 4px; font: 600 1rem/1.4 var(--display); color: var(--soft); }
 #card p { margin: 0 0 12px; color: var(--soft); }
 #card .stamp { margin: 0 0 14px; font: 800 2.9rem/1.25 var(--display); color: var(--z); text-shadow: 0 0 38px color-mix(in srgb, var(--z) 34%, transparent); }
@@ -74,16 +76,18 @@ main::after { content: ""; position: absolute; inset: 0; z-index: 900; pointer-e
 .note { color: var(--soft); font-size: .95rem; }
 .near { margin: 0 0 4px; padding: 0; list-style: none; }
 .near button { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 44px; padding: 6px 10px 6px 7px; border: 0; border-radius: 4px; background: none; text-align: left; }
-.near button:hover { background: rgba(69,242,180,.08); transform: translateX(3px); }
+.near small { margin-left: auto; color: var(--soft); font-size: 1rem; font-variant-numeric: tabular-nums; }
+@media (hover: hover) { .near button:hover { background: rgba(69,242,180,.08); transform: translateX(3px); } }
 
 .go, .answer { position: relative; display: flex; align-items: center; justify-content: center; gap: 12px; width: 100%; min-height: 52px; margin-top: 12px; padding: 0 20px; border: 1px solid transparent; border-radius: 6px; color: #03100b; font: 700 1.05rem/1.2 var(--display); }
 .go { background: linear-gradient(120deg, var(--mint), var(--lime) 110%); box-shadow: 0 13px 34px rgba(69,242,180,.16); }
 .go::after, .answer::after { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: 6px; background: var(--z, var(--mint)); opacity: 0; pointer-events: none; }
+.go:disabled { background: var(--base); border-color: var(--line2); color: var(--soft); box-shadow: none; cursor: default; }
 .go.quiet { border-color: var(--line2); background: rgba(5,15,12,.6); color: var(--text); box-shadow: none; }
 .answer { justify-content: flex-start; margin: 0 0 10px; background: var(--z); }
 kbd { display: grid; place-items: center; width: 28px; height: 28px; border: 1px solid rgba(3,16,11,.45); border-bottom-width: 3px; border-radius: 4px; font: 700 14px/1 var(--display); }
 @media (hover: hover) {
-  .go:hover, .answer:hover { transform: translateY(-2px); }
+  .go:enabled:hover, .answer:hover { transform: translateY(-2px); }
   .go.quiet:hover, .choice:hover, .pick button:hover { border-color: var(--mint); }
   .choice:hover { transform: translateY(-3px); }
   .go:active, .answer:active, .choice:active { transform: translateY(1px) scale(.985); }
@@ -104,6 +108,7 @@ kbd { display: grid; place-items: center; width: 28px; height: 28px; border: 1px
 .track i { flex: 1; height: 4px; background: var(--line2); }
 .track .yes { background: var(--mint); } .track .no { background: var(--bad); } .track .now { background: var(--text); }
 #card .score { position: relative; width: fit-content; margin: 0; color: var(--text); font: 800 4.4rem/1.15 var(--display); font-variant-numeric: tabular-nums; }
+#card .sum { font-size: 3.6rem; }
 
 details { border-top: 1px solid var(--line); background: #06100e; }
 summary { display: flex; align-items: center; justify-content: space-between; min-height: 52px; padding: 0 22px; font: 600 1rem/1.5 var(--display); cursor: pointer; list-style: none; }
@@ -131,6 +136,8 @@ details[open]::details-content { height: auto; }
 .pin i { position: absolute; width: 18px; height: 18px; margin: -9px; border: 4px solid #03100b; border-radius: 50%; background: var(--z); box-shadow: 0 0 0 2.5px #fff; }
 .pin i::after { content: ""; position: absolute; inset: -6px; border: 3px solid var(--z); border-radius: 50%; opacity: 0; }
 .pin.wrong { --z: var(--bad) !important; z-index: 0; }
+.pin.mine { --z: var(--text) !important; z-index: 0; }
+.pin.land i { display: none; } .pin.land b { bottom: 24px; }
 
 .leaflet-container { font: inherit; }
 .leaflet-bar, .leaflet-touch .leaflet-bar { border: 1px solid var(--line2); border-radius: 6px; overflow: hidden; box-shadow: none; }
@@ -154,11 +161,11 @@ details[open]::details-content { height: auto; }
   #card { padding: 18px 18px 14px; }
   #card h2 { margin-bottom: 6px; font-size: 1.3rem; }
   #card h2.big { font-size: 1.7rem; } #card h2.big + p { margin: 0; }
-  .choice[aria-pressed=false] span { display: none; }
+  .choice span { display: none; } .choices { grid-template-columns: repeat(3, 1fr); } .choice strong { font-size: 1rem; text-align: center; white-space: nowrap; }
   #card .stamp { margin-bottom: 8px; font-size: 2.1rem; }
   #card .score { font-size: 3.2rem; }
   #card h3 { margin-top: 10px; }
-  .choices { gap: 8px; margin: 8px 0; } .choice { padding: 9px 14px; }
+  .choices { gap: 8px; margin: 12px 0; } .choice { padding: 9px 4px; }
   .answers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
   .answer { justify-content: center; margin: 0 0 4px; padding: 0 4px; font-size: 1rem; }
   kbd, .leaflet-control-zoom { display: none; }

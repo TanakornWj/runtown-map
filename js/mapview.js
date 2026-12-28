@@ -73,11 +73,13 @@ const MapView = (el, { places, shapes, zoneColor, railColor, calm }) => {
   const grid = new Path2D(); for (let i = -16; i <= 32; i++) { grid.moveTo(i * 512, -8192); grid.lineTo(i * 512, 16384); grid.moveTo(-8192, i * 512); grid.lineTo(16384, i * 512); }
 
   // ---- names: drawn once into a sheet, then stamped
-  const SPOT = { 'ในเมือง': [3650, 6350], 'นอกเมือง': [3700, 4000], 'เมืองบน': [3900, 1900] };
+  const SPOT = { 'ในเมือง': [4300, 6880], 'นอกเมือง': [3700, 4000], 'เมืองบน': [3900, 1900] };
   const titles = zones.map(({ n }) => ({ name: n, kind: 'zone', zone: n, x: SPOT[n][0], y: SPOT[n][1] })), all = [...titles, ...places];
   for (const p of all) { p.a = 0; p.on = false; }
   const FONT = { zone: '800 30px Kanit', area: '600 15px Kanit' }, INK = { road: '#a5ffd8', junction: '#ffb8ae', bridge: '#ffd896' };
   const FROM = { zone: MIN, area: 1.5, place: 2.5, junction: 3, bridge: 3, road: 3.5 };
+  // lands: a crown in the land's colour instead of a dot, at every zoom; the name goes under it
+  const crown = new Path2D(CROWN), crownSize = z => clamp(17 + z * 6, 15, 42), drop = (p, z) => p.land ? crownSize(z) * .33 + 11 : 0;
   let sheet = null, dpr = 1;
   const stampNames = () => {
     dpr = Math.min(2, devicePixelRatio || 1); const W = 4096, c = document.createElement('canvas'), q = c.getContext('2d'); let x = 0, y = 0, row = 0;
@@ -98,14 +100,15 @@ const MapView = (el, { places, shapes, zoneColor, railColor, calm }) => {
 
   // ---- what is showing: every change fades instead of jumping
   const scene = { names: [], dots: [], layers: new Set(), zone: null, quiz: false, hover: null }, level = {}, want = {};
-  let pinned = [], loop = 0, before = 0, drawn = false, placed = 0;
+  let pinned = [], tie = false, glow = null, loop = 0, before = 0, drawn = false, placed = 0;
   const place = () => {
     placed = performance.now(); const z = map.getZoom(), k = 2 ** z / 16, o = map.latLngToContainerPoint([0, 0]), { x: W, y: H } = map.getSize(), items = [];
     const hide = new Set(pinned.map(q => q.p));
     for (const { p } of pinned) { const x = o.x + p.x * k, y = o.y + p.y * k, w = (p.w ?? 80) * .62 + 14; items.push({ on: true, box: [x - w, y - 52, x + w, y + 13] }); }   // names keep clear of a pin
+    if (z > 1.8 && !scene.quiz) for (const p of scene.dots) if (p.land) { const x = o.x + p.x * k, y = o.y + p.y * k, r = crownSize(z) / 2; items.push({ on: true, box: [x - r, y - r * .66, x + r, y + r * .66] }); }
     for (const p of [...(z < 1.8 && !scene.quiz ? titles.filter(t => !scene.zone || t.zone === scene.zone) : []), ...scene.names]) {
-      if (z < FROM[p.kind] || hide.has(p) || !p.w) continue;
-      const x = o.x + p.x * k, y = o.y + p.y * k, w = p.w / 2, h = p.kind === 'zone' ? 18 : 10;
+      if (z < (p.land ? 1.8 : FROM[p.kind]) || hide.has(p) || !p.w) continue;
+      const x = o.x + p.x * k, y = o.y + p.y * k + drop(p, z), w = p.w / 2, h = p.kind === 'zone' ? 18 : 10;
       if (x > -80 && x < W + 80 && y > -30 && y < H + 30) items.push({ p, on: p.on, box: [x - w, y - h, x + w, y + h] });
     }
     const keep = new Set((z > MAX - .05 ? items : Core.declutter(items)).map(i => i.p));
@@ -135,20 +138,31 @@ const MapView = (el, { places, shapes, zoneColor, railColor, calm }) => {
       const v = level[s.n]; if (v > .01) { g.globalAlpha = .7 * v; g.fillStyle = '#030807'; g.fill(s.veil, 'evenodd'); }
       const e = Math.max(v, level.edges); if (e > .01) { g.globalAlpha = e; g.lineWidth = (2 + 1.5 * v) / k; g.strokeStyle = zoneColor[s.n]; g.stroke(s.edge); }
     }
+    if (glow) { g.globalAlpha = .3; g.fillStyle = g.strokeStyle = '#45f2b4'; g.fill(glow); g.globalAlpha = 1; g.lineWidth = 2.5 / k; g.stroke(glow); }
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     const show = scene.quiz ? 1 : clamp((z - 1.8) * 4, 0, 1), rad = scene.quiz ? clamp(2.6 + (z - .5) * 1.7, 2.6, 8) : 2.6;
     if (show) {
       g.beginPath();
-      for (const p of scene.dots) { if (!scene.quiz && p.a > .5) continue; const x = o.x + p.x * k, y = o.y + p.y * k; if (x > -9 && x < W + 9 && y > -9 && y < H + 9) { g.moveTo(x + rad, y); g.arc(x, y, rad, 0, 7); } }
+      for (const p of scene.dots) { if (!scene.quiz && (p.land || p.a > .5)) continue; const x = o.x + p.x * k, y = o.y + p.y * k; if (x > -9 && x < W + 9 && y > -9 && y < H + 9) { g.moveTo(x + rad, y); g.arc(x, y, rad, 0, 7); } }
       g.globalAlpha = show; g.lineWidth = scene.quiz ? 3 : 2; g.strokeStyle = 'rgba(3,8,7,.85)'; g.stroke(); g.fillStyle = '#f4fff9'; g.fill();
     }
     const h = scene.hover;
-    if (h && !(h.a > .5)) { g.globalAlpha = 1; g.beginPath(); g.arc(o.x + h.x * k, o.y + h.y * k, rad + 3, 0, 7); g.lineWidth = 3; g.strokeStyle = '#030807'; g.stroke(); g.fillStyle = '#45f2b4'; g.fill(); }
+    if (tie) {                                           // from the guess to the real spot
+      const [a, b] = pinned.slice(0, 2).map(({ p }) => [o.x + p.x * k, o.y + p.y * k]);
+      g.globalAlpha = 1; g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.lineWidth = 6; g.strokeStyle = 'rgba(3,8,7,.8)'; g.stroke(); g.setLineDash([9, 7]); g.lineWidth = 3; g.strokeStyle = '#f4fff9'; g.stroke(); g.setLineDash([]);
+    }
+    if (h && !h.land && !(h.a > .5)) { g.globalAlpha = 1; g.beginPath(); g.arc(o.x + h.x * k, o.y + h.y * k, rad + 3, 0, 7); g.lineWidth = 3; g.strokeStyle = '#030807'; g.stroke(); g.fillStyle = '#45f2b4'; g.fill(); }
     if (sheet) for (const p of all) {
       if (p.a < .02) continue;
-      const s = p === h ? 1.12 : .9 + .1 * p.a, w = p.w * s, t = p.h * s, x = Math.round((o.x + p.x * k - w / 2) * dpr) / dpr, y = Math.round((o.y + p.y * k - t / 2) * dpr) / dpr;
+      const s = (p === h ? 1.12 : .9 + .1 * p.a) * (p.kind === 'zone' ? clamp(.9 + z * .35, .7, 1) : 1), w = p.w * s, t = p.h * s, x = Math.round((o.x + p.x * k - w / 2) * dpr) / dpr, y = Math.round((o.y + p.y * k + drop(p, z) - t / 2) * dpr) / dpr;
       if (x > W || y > H || x + w < 0 || y + t < 0) continue;
       g.globalAlpha = p.a; g.drawImage(sheet, p.sx, p.sy, p.w * dpr, p.h * dpr, x, y, w, t);
+    }
+    if (!scene.quiz) for (const p of scene.dots) {
+      if (!p.land) continue;
+      const x = o.x + p.x * k, y = o.y + p.y * k, s = crownSize(z) * (p === h ? 1.18 : 1) / 1024; if (x < -30 || x > W + 30 || y < -30 || y > H + 30) continue;
+      g.save(); g.translate(x, y); g.scale(s, s); g.translate(-512, -512); g.lineJoin = g.lineCap = 'round'; g.globalAlpha = 1;
+      g.strokeStyle = '#07140c'; g.lineWidth = Math.max(60, 3 / s); g.stroke(crown); g.fillStyle = p.land; g.fill(crown); g.lineWidth = Math.max(26, .9 / s); g.stroke(crown); g.restore();
     }
     for (const { p, e } of pinned) e.style.transform = `translate(${o.x + p.x * k}px,${o.y + p.y * k}px)`;
   };
@@ -164,15 +178,19 @@ const MapView = (el, { places, shapes, zoneColor, railColor, calm }) => {
     want.edges = +!scene.zone; for (const k in want) level[k] ??= 0;
     place(); wake();
   };
-  // pins: [place, css class]
-  const pin = list => {
-    pinned = list.map(([p, cls = '']) => { const e = L.DomUtil.create('div', 'pin ' + cls), b = L.DomUtil.create('b', '', e); L.DomUtil.create('i', '', e); b.textContent = p.name; e.style.setProperty('--z', zoneColor[p.zone]); return { p, e }; });
+  // pins: [place, css class]; line: join the first two pins; rings: light up this outline
+  const pin = (list, line = false, rings = []) => {
+    tie = line; glow = rings.length ? shape(0, rings).p : null;
+    pinned = list.map(([p, cls = '']) => { const e = L.DomUtil.create('div', `pin ${cls} ${p.land && !scene.quiz ? 'land' : ''}`), b = L.DomUtil.create('b', '', e); L.DomUtil.create('i', '', e); b.textContent = p.name; e.style.setProperty('--z', zoneColor[p.zone]); return { p, e }; });
     pins.replaceChildren(...pinned.map(q => q.e)); place(); draw(); wake();
   };
-  // what is under a finger or the mouse: a name first, then the closest dot
+  // what is under a finger or the mouse: a crown or a name first, then the closest dot
   const hits = pt => {
     const z = map.getZoom(), k = 2 ** z / 16, o = map.latLngToContainerPoint([0, 0]), far = p => Math.hypot(o.x + p.x * k - pt.x, o.y + p.y * k - pt.y);
-    if (!scene.quiz) { const n = scene.names.find(p => p.on && Math.abs(o.x + p.x * k - pt.x) < p.w / 2 && Math.abs(o.y + p.y * k - pt.y) < 13); if (n) return [{ p: n, d: 0 }]; if (z < 1.8) return []; }
+    if (!scene.quiz) {
+      const c = scene.dots.filter(p => p.land && far(p) < Math.max(18, crownSize(z) / 2)).sort((a, b) => far(a) - far(b))[0]; if (c) return [{ p: c, d: 0 }];
+      const n = scene.names.find(p => p.on && Math.abs(o.x + p.x * k - pt.x) < p.w / 2 && Math.abs(o.y + p.y * k + drop(p, z) - pt.y) < 13); if (n) return [{ p: n, d: 0 }]; if (z < 1.8) return [];
+    }
     return scene.dots.map(p => ({ p, d: far(p) })).filter(h => h.d < 22).sort((a, b) => a.d - b.d);
   };
   map.on('mousemove', e => { if (job || map.dragging.moving()) return; const p = hits(e.containerPoint)[0]?.p ?? null; if (p === scene.hover) return; scene.hover = p; el.style.cursor = p ? 'pointer' : ''; wake(); });
